@@ -1,9 +1,4 @@
-// validaciones.js
-// Cada función revisa los datos que llegan y devuelve un objeto con UN mensaje
-// por cada campo que tenga error. Si el objeto queda vacío, los datos están bien.
-// Ejemplo de lo que devuelve:
-//   { titulo: "El título es obligatorio", prioridad: "La prioridad debe ser baja, media o alta" }
-// Así la página puede poner cada mensaje debajo de su campo.
+// validaciones.js - validación de usuarios y tareas
 
 const PRIORIDADES = ["baja", "media", "alta"];
 const EMAIL_VALIDO = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -16,7 +11,6 @@ export function hayErrores(errores) {
   return Object.keys(errores).length > 0;
 }
 
-// revisa que la fecha tenga formato AAAA-MM-DD y que exista de verdad (no vale 2026-02-31)
 function esFechaValida(valor) {
   if (!esTexto(valor) || !/^\d{4}-\d{2}-\d{2}$/.test(valor)) {
     return false;
@@ -25,7 +19,6 @@ function esFechaValida(valor) {
   if (anio < 1000) {
     return false;
   }
-  // creo la fecha y compruebo que no se haya "corrido" (31 de febrero pasa a marzo)
   const fecha = new Date(anio, mes - 1, dia);
   return (
     fecha.getFullYear() === anio &&
@@ -33,8 +26,6 @@ function esFechaValida(valor) {
     fecha.getDate() === dia
   );
 }
-
-// ---------- usuarios ----------
 
 export function validarRegistro(datos) {
   const errores = {};
@@ -59,7 +50,6 @@ export function validarRegistro(datos) {
   return errores;
 }
 
-// en el login solo reviso que lleguen los dos campos
 export function validarLogin(datos) {
   const errores = {};
   const { email, password } = datos;
@@ -74,18 +64,11 @@ export function validarLogin(datos) {
   return errores;
 }
 
-// ---------- tareas ----------
-
-// modo = "crear" (POST), "reemplazar" (PUT) o "modificar" (PATCH)
-//  - POST: solo el título es obligatorio, lo demás tiene valor por defecto
-//  - PUT: tienen que venir TODOS los campos
-//  - PATCH: se revisan solo los campos que lleguen
 export function validarTarea(datos, modo) {
   const errores = {};
   const esPatch = modo === "modificar";
   const exigirTodo = modo === "reemplazar";
 
-  // titulo
   if (datos.titulo === undefined) {
     if (!esPatch) {
       errores.titulo = "El título es obligatorio";
@@ -98,7 +81,6 @@ export function validarTarea(datos, modo) {
     errores.titulo = "El título no puede tener más de 100 caracteres";
   }
 
-  // descripcion (puede ir vacía)
   if (datos.descripcion === undefined) {
     if (exigirTodo) {
       errores.descripcion = "La descripción es obligatoria (puede ir vacía)";
@@ -109,7 +91,6 @@ export function validarTarea(datos, modo) {
     errores.descripcion = "La descripción no puede tener más de 255 caracteres";
   }
 
-  // prioridad
   if (datos.prioridad === undefined) {
     if (exigirTodo) {
       errores.prioridad = "La prioridad es obligatoria";
@@ -118,7 +99,6 @@ export function validarTarea(datos, modo) {
     errores.prioridad = "La prioridad debe ser baja, media o alta";
   }
 
-  // fecha_limite (puede ir null o vacía si la tarea no tiene fecha)
   if (datos.fecha_limite === undefined) {
     if (exigirTodo) {
       errores.fecha_limite = "La fecha límite es obligatoria (puede ir null)";
@@ -131,7 +111,6 @@ export function validarTarea(datos, modo) {
     errores.fecha_limite = "La fecha debe ser real y tener el formato AAAA-MM-DD";
   }
 
-  // completada
   if (datos.completada === undefined) {
     if (exigirTodo) {
       errores.completada = "El campo completada es obligatorio (true o false)";
@@ -143,9 +122,6 @@ export function validarTarea(datos, modo) {
   return errores;
 }
 
-// Se llama DESPUÉS de validar. Se queda solo con los campos de la tarea
-// (así no se cuela un "id" ni nada raro) y les quita los espacios de sobra.
-// Con soloLosQueLlegaron = true (PATCH) devuelve únicamente lo que vino en el body.
 export function limpiarTarea(datos, soloLosQueLlegaron = false) {
   const tarea = {};
 
@@ -159,7 +135,6 @@ export function limpiarTarea(datos, soloLosQueLlegaron = false) {
     return tarea;
   }
 
-  // para POST y PUT: lo que no llegó toma su valor por defecto
   return {
     titulo: "",
     descripcion: "",
