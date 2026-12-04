@@ -1,0 +1,30 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model tareas {
+  id           Int              @id @default(autoincrement())
+  titulo       String           @db.VarChar(100)
+  descripcion  String           @default("") @db.VarChar(255)
+  prioridad    tareas_prioridad @default(media)
+  fecha_limite DateTime?        @db.Date
+  completada   Boolean          @default(false)
+}
+
+model usuarios {
+  id       Int    @id @default(autoincrement())
+  email    String @unique(map: "email") @db.VarChar(100)
+  password String @db.VarChar(100)
+  rol      String @default("usuario") @db.VarChar(20)
+}
+
+enum tareas_prioridad {
+  baja
+  media
+  alta
+}
