@@ -1,10 +1,14 @@
 // tareas.routes.js - los 6 endpoints del CRUD de tareas (ahora con Prisma, Reto 2)
+// Cada tarea es de un usuario (columna usuario_id): cada quien ve y cambia SOLO las suyas.
 import express from "express";
 import { prisma } from "../db.js";
 import { verificarToken, soloAdmin } from "../middlewares/auth.middleware.js";
 import { validarTarea, limpiarTarea, hayErrores } from "../validaciones.js";
 
 const router = express.Router();
+
+// Todas las rutas piden token: sin saber quién eres no se sabe cuáles son tus tareas
+router.use(verificarToken);
 
 // Prisma me entrega la fecha como objeto Date; la paso a texto "2026-12-10"
 // para que el JSON sea igual que antes y la página siga funcionando sin cambios
@@ -40,10 +44,14 @@ function noExiste(error) {
   return error.code === "P2025";
 }
 
-// GET /tareas  -> lista todas (200)
+// GET /tareas  -> lista las tareas del usuario que inició sesión (200)
 router.get("/", async (req, res) => {
   try {
-    const tareas = await prisma.tareas.findMany({ orderBy: { id: "desc" } });
+    // where: solo las tareas cuyo dueño es este usuario
+    const tareas = await prisma.tareas.findMany({
+      where: { usuario_id: req.usuario.id },
+      orderBy: { id: "desc" },
+    });
     res.status(200).json(tareas.map(aTarea));
   } catch (error) {
     console.error(error);
@@ -51,7 +59,7 @@ router.get("/", async (req, res) => {
   }
 });
 
-// GET /tareas/:id  -> una tarea (200) o 404
+// GET /tareas/:id  -> una tarea tuya (200) o 404
 router.get("/:id", async (req, res) => {
   const id = leerId(req.params.id);
   if (id === null) {
@@ -59,8 +67,8 @@ router.get("/:id", async (req, res) => {
   }
 
   try {
-    // findUnique devuelve la tarea, o null si no existe
-    const tarea = await prisma.tareas.findUnique({ where: { id } });
+    // busco por id Y por dueño: la tarea de otro usuario responde 404, igual que una que no existe
+    const tarea = await prisma.tareas.findUnique({ where: { id, usuario_id: req.usuario.id } });
     if (!tarea) {
       return res.status(404).json({ error: "La tarea no existe" });
     }
@@ -71,8 +79,8 @@ router.get("/:id", async (req, res) => {
   }
 });
 
-// POST /tareas  -> crea una (201). Pide token.
-router.post("/", verificarToken, async (req, res) => {
+// POST /tareas  -> crea una (201). La tarea queda a nombre del usuario que inició sesión.
+router.post("/", async (req, res) => {
   const datos = req.body || {};
 
   const errores = validarTarea(datos, "crear");
@@ -83,8 +91,11 @@ router.post("/", verificarToken, async (req, res) => {
   const tarea = limpiarTarea(datos);
 
   try {
-    // create guarda la tarea y devuelve la fila ya creada (con su id)
-    const nueva = await prisma.tareas.create({ data: paraPrisma(tarea) });
+    // create guarda la tarea y devuelve la fila ya creada (con su id).
+    // El dueño sale del token, nunca del body: nadie puede crear tareas a nombre de otro
+    const nueva = await prisma.tareas.create({
+      data: { ...paraPrisma(tarea), usuario_id: req.usuario.id },
+    });
     res.status(201).json(aTarea(nueva));
   } catch (error) {
     console.error(error);
@@ -92,8 +103,8 @@ router.post("/", verificarToken, async (req, res) => {
   }
 });
 
-// PUT /tareas/:id  -> reemplaza TODOS los campos (200), 400 o 404. Pide token.
-router.put("/:id", verificarToken, async (req, res) => {
+// PUT /tareas/:id  -> reemplaza TODOS los campos de una tarea tuya (200), 400 o 404.
+router.put("/:id", async (req, res) => {
   const id = leerId(req.params.id);
   if (id === null) {
     return res.status(404).json({ error: "La tarea no existe" });
@@ -110,12 +121,12 @@ router.put("/:id", verificarToken, async (req, res) => {
 
   try {
     const actualizada = await prisma.tareas.update({
-      where: { id },
+      where: { id, usuario_id: req.usuario.id }, // solo si la tarea es mía
       data: paraPrisma(tarea),
     });
     res.status(200).json(aTarea(actualizada));
   } catch (error) {
-    // P2025: ese id no existe
+    // P2025: ese id no existe (o es de otro usuario)
     if (noExiste(error)) {
       return res.status(404).json({ error: "La tarea no existe" });
     }
@@ -124,8 +135,8 @@ router.put("/:id", verificarToken, async (req, res) => {
   }
 });
 
-// PATCH /tareas/:id  -> cambia solo los campos que lleguen (200), 400 o 404. Pide token.
-router.patch("/:id", verificarToken, async (req, res) => {
+// PATCH /tareas/:id  -> cambia solo los campos que lleguen de una tarea tuya (200), 400 o 404.
+router.patch("/:id", async (req, res) => {
   const id = leerId(req.params.id);
   if (id === null) {
     return res.status(404).json({ error: "La tarea no existe" });
@@ -149,7 +160,7 @@ router.patch("/:id", verificarToken, async (req, res) => {
   try {
     // con Prisma el update ya cambia solo los campos que le paso en data
     const actualizada = await prisma.tareas.update({
-      where: { id },
+      where: { id, usuario_id: req.usuario.id }, // solo si la tarea es mía
       data: paraPrisma(cambios),
     });
     res.status(200).json(aTarea(actualizada));
@@ -162,8 +173,9 @@ router.patch("/:id", verificarToken, async (req, res) => {
   }
 });
 
-// DELETE /tareas/:id  -> borra (204) o 404. Pide token Y que sea admin.
-router.delete("/:id", verificarToken, soloAdmin, async (req, res) => {
+// DELETE /tareas/:id  -> borra (204) o 404. Solo admin (el token ya lo revisó router.use).
+// El admin puede borrar la tarea de cualquier usuario, por eso aquí el where es solo el id.
+router.delete("/:id", soloAdmin, async (req, res) => {
   const id = leerId(req.params.id);
   if (id === null) {
     return res.status(404).json({ error: "La tarea no existe" });

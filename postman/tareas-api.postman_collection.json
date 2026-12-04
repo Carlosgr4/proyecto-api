@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "API de tareas",
-    "description": "Colección del proyecto final (API REST de tareas con Node, Express y MySQL).\n\nCómo usarla:\n1. Enciende la API (npm start) y corre tareas.sql para tener el admin de prueba.\n2. Corre las peticiones EN ORDEN (o usa Run collection): primero la carpeta 1 y después la 2.\n3. Cada petición tiene una pestaña Tests que revisa el código de estado esperado.\n\nVariables: baseUrl, emailAdmin y passwordAdmin se pueden cambiar en la pestaña Variables de la colección. emailNuevo, tokenUsuario, tokenAdmin y tareaId se llenan solas.",
+    "description": "Colección del proyecto final (API REST de tareas con Node, Express y MySQL).\n\nCómo usarla:\n1. Enciende la API (npm start) y corre tareas.sql para tener el admin de prueba.\n2. Corre las peticiones EN ORDEN (o usa Run collection): primero la carpeta 1 y después la 2.\n3. Cada petición tiene una pestaña Tests que revisa el código de estado esperado.\n4. Cada usuario ve y cambia solo SUS tareas, por eso todas las peticiones de /tareas llevan token. Borrar sigue siendo solo del admin.\n\nVariables: baseUrl, emailAdmin y passwordAdmin se pueden cambiar en la pestaña Variables de la colección. emailNuevo, tokenUsuario, tokenAdmin y tareaId se llenan solas.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
@@ -358,7 +358,7 @@
       "name": "2. Tareas",
       "item": [
         {
-          "name": "GET todas las tareas (200)",
+          "name": "GET sin token (401)",
           "request": {
             "method": "GET",
             "header": [],
@@ -371,7 +371,46 @@
                 "tareas"
               ]
             },
-            "description": "Lista todas las tareas. No necesita token."
+            "description": "Ver las tareas también pide token: sin saber quién eres no se sabe cuáles son las tuyas."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 401 Unauthorized\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET mis tareas (200)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/tareas",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "tareas"
+              ]
+            },
+            "description": "Lista SOLO las tareas del usuario que inició sesión (necesita token). Un usuario nuevo empieza con la lista vacía.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenUsuario}}",
+                  "type": "string"
+                }
+              ]
+            }
           },
           "response": [],
           "event": [
@@ -381,7 +420,11 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"Status 200 OK\", () => pm.response.to.have.status(200));",
-                  "pm.test(\"Es una lista\", () => pm.expect(pm.response.json()).to.be.an(\"array\"));"
+                  "pm.test(\"Es una lista\", () => pm.expect(pm.response.json()).to.be.an(\"array\"));",
+                  "pm.test(\"No aparecen las tareas de otro usuario\", () => {",
+                  "  const titulos = pm.response.json().map(t => t.titulo);",
+                  "  pm.expect(titulos).to.not.include(\"Terminar el proyecto final\");",
+                  "});"
                 ]
               }
             }
@@ -440,6 +483,49 @@
                   "  pm.expect(tarea).to.have.property(\"id\");",
                   "  pm.expect(tarea.completada).to.eql(false);",
                   "  pm.collectionVariables.set(\"tareaId\", tarea.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET lista con la tarea nueva (200)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/tareas",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "tareas"
+              ]
+            },
+            "description": "Después de crear la tarea, aparece en mi lista.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenUsuario}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Aparece la tarea que acabo de crear\", () => {",
+                  "  const ids = pm.response.json().map(t => String(t.id));",
+                  "  pm.expect(ids).to.include(String(pm.collectionVariables.get(\"tareaId\")));",
                   "});"
                 ]
               }
@@ -614,7 +700,17 @@
                 "{{tareaId}}"
               ]
             },
-            "description": "Devuelve la tarea que se creó arriba."
+            "description": "Devuelve la tarea que se creó arriba (es tuya, por eso la puedes ver).",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenUsuario}}",
+                  "type": "string"
+                }
+              ]
+            }
           },
           "response": [],
           "event": [
@@ -625,6 +721,89 @@
                 "exec": [
                   "pm.test(\"Status 200 OK\", () => pm.response.to.have.status(200));",
                   "pm.test(\"Es la tarea que se creó\", () => pm.expect(String(pm.response.json().id)).to.eql(String(pm.collectionVariables.get(\"tareaId\"))));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET tarea de otro usuario (404)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/tareas/{{tareaId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "tareas",
+                "{{tareaId}}"
+              ]
+            },
+            "description": "El admin entra con su token, pero esta tarea es del usuario normal: responde 404, igual que si no existiera.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAdmin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 404 Not Found\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET lista del admin sin tareas ajenas (200)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/tareas",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "tareas"
+              ]
+            },
+            "description": "La lista del admin solo trae las tareas del admin, no la que creó el usuario normal.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAdmin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"No aparece la tarea del otro usuario\", () => {",
+                  "  const ids = pm.response.json().map(t => String(t.id));",
+                  "  pm.expect(ids).to.not.include(String(pm.collectionVariables.get(\"tareaId\")));",
+                  "});"
                 ]
               }
             }
@@ -645,7 +824,17 @@
                 "99999"
               ]
             },
-            "description": "Un id que no está en la base."
+            "description": "Un id que no está en la base (necesita token).",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenUsuario}}",
+                  "type": "string"
+                }
+              ]
+            }
           },
           "response": [],
           "event": [
@@ -975,7 +1164,7 @@
                 "{{tareaId}}"
               ]
             },
-            "description": "El admin sí puede borrar. 204 no trae body.",
+            "description": "El admin sí puede borrar, incluso la tarea de otro usuario. 204 no trae body.",
             "auth": {
               "type": "bearer",
               "bearer": [
